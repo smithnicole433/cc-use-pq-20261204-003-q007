@@ -1,7 +1,8 @@
 import { trust, withdrawal } from './security.mjs';
 import { coverage, deliveryHistory, rollout } from './reconciliation.mjs';
+import { handoverView } from './handover.mjs';
 import { catalogEntry, releaseById } from '../distribution/catalog.mjs';
-import { findReceipt, laneFor, readiness } from '../distribution/receipts.mjs';
+import { findReceipt, laneFor, locateReceipts, readiness } from '../distribution/receipts.mjs';
 import {
   compare, id, instant, integer, own, requireThat, shape,
 } from '../domain/values.mjs';
@@ -46,16 +47,49 @@ export function fleet(state, query, at) {
   };
 }
 
+function receiptRow(frame, hit = {}) {
+  return {
+    ...frame,
+    status: frame.outcome?.status ?? 'awaiting_prior_receipt',
+    device: frame.key,
+    current: hit.active ?? null,
+    namespace: hit.status ?? null,
+  };
+}
+
 export function receipt(state, query) {
-  shape(query, '回执查询', ['site', 'channel', 'sequence']);
+  shape(query, '回执查询', ['site', 'channel', 'sequence'], ['device']);
   const place = id(query.site, '站点');
   const channel = id(query.channel, '渠道');
   const sequence = integer(query.sequence, 1, Number.MAX_SAFE_INTEGER - 1, '回执序号');
-  const frame = findReceipt(state, place, channel, sequence);
-  return frame ? {
-    ...frame, status: frame.outcome?.status ?? 'awaiting_prior_receipt',
-  } : {
-    status: 'not_received', site: place, channel, sequence, through: laneFor(state, place, channel).through,
+  const device = query.device === undefined ? null : id(query.device, '回执设备');
+  if (device !== null) {
+    const hits = locateReceipts(state, place, channel, sequence, device);
+    if (hits.length === 0) {
+      return { status: 'not_received', site: place, channel, sequence, device };
+    }
+    return receiptRow(hits[0].frame, hits[0]);
+  }
+  // Default view is the currently enabled namespace (the new device after a
+  // handover). If the ordinal only survives in a retired namespace, report it
+  // as historical rather than pretending the current sequence is empty.
+  const lane = laneFor(state, place, channel);
+  const activeFrame = findReceipt(state, place, channel, sequence);
+  if (activeFrame) return receiptRow(activeFrame, { active: true, status: lane.handover ? 'active' : 'shared' });
+  const hits = locateReceipts(state, place, channel, sequence);
+  if (hits.length === 1) {
+    return { ...receiptRow(hits[0].frame, hits[0]), historical: true };
+  }
+  if (hits.length > 1) {
+    return {
+      status: 'same_number_on_multiple_devices', site: place, channel, sequence,
+      matches: hits.map((hit) => receiptRow(hit.frame, hit)),
+      hint: '同一序号在多台设备上存在，请用 device 指定设备资格；现行签收默认读取当前设备',
+    };
+  }
+  return {
+    status: 'not_received', site: place, channel, sequence,
+    through: lane.through, activeDevice: lane.activeKey ?? null,
   };
 }
 
@@ -82,8 +116,9 @@ export function cases(state, query) {
   };
 }
 
-const views = { station, release, fleet, receipt, case: caseDetails, cases, coverage, rollout, trust, withdrawal,
-  'delivery-history': deliveryHistory,
+const views = {
+  station, release, fleet, receipt, case: caseDetails, cases, coverage, rollout, trust, withdrawal,
+  'delivery-history': deliveryHistory, handover: handoverView,
 };
 
 export function readState(state, kind, query, at) {

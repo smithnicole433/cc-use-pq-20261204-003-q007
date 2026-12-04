@@ -1,5 +1,5 @@
 import { activeRelease, releaseById, releaseState } from '../distribution/catalog.mjs';
-import { laneFor, readiness } from '../distribution/receipts.mjs';
+import { allFrames, laneFor, readiness } from '../distribution/receipts.mjs';
 import { siteChannel } from '../domain/roster.mjs';
 import {
   compare, id, instant, integer, own, requireThat, shape,
@@ -120,19 +120,24 @@ export function rollout(state, query, at) {
   };
 }
 
-function timelineRow(frame) {
+function timelineRow(frame, lane) {
+  const currentDevice = lane.handover ? frame.key === lane.activeKey : true;
   return {
     sequence: frame.body.sequence, observed: frame.observed, received: frame.received,
-    appliedAt: frame.appliedAt, key: frame.key, digest: frame.digest,
+    appliedAt: frame.appliedAt, key: frame.key, device: frame.key, digest: frame.digest,
     status: frame.outcome?.status ?? 'awaiting_prior_receipt',
     release: frame.body.release, action: frame.body.state, conclusion: frame.outcome,
+    generation: frame.generation ?? (lane.handover ? (currentDevice ? 'current' : 'retired') : 'shared'),
+    currentDevice,
+    backfill: frame.generation === 'backfill',
   };
 }
 
 export function deliveryHistory(state, query, at) {
-  shape(query, '站点签收历史', ['site', 'channel'], ['after', 'limit', 'release', 'result']);
+  shape(query, '站点签收历史', ['site', 'channel'], ['after', 'limit', 'release', 'result', 'device']);
   const site = id(query.site, '站点');
   const channel = id(query.channel, '渠道');
+  const device = query.device === undefined ? null : id(query.device, '回执设备');
   siteChannel(state, site, channel);
   const sought = query.release === undefined ? null : releaseById(state, id(query.release, '课件'));
   requireThat(!sought || (sought.channel === channel && sought.sites.includes(site)),
@@ -148,7 +153,11 @@ export function deliveryHistory(state, query, at) {
   const counts = {};
   let matched = 0;
   let hasMore = false;
-  for (const frame of Object.values(lane.frames).sort((a, b) => a.body.sequence - b.body.sequence)) {
+  const frames = allFrames(lane)
+    .filter((frame) => device === null || frame.key === device)
+    .sort((left, right) => left.body.sequence - right.body.sequence || compare(left.key, right.key) ||
+      left.observed - right.observed);
+  for (const frame of frames) {
     if (sought && frame.body.release !== sought.release) continue;
     const status = frame.outcome?.status ?? 'awaiting_prior_receipt';
     counts[status] = (counts[status] ?? 0) + 1;
@@ -159,10 +168,10 @@ export function deliveryHistory(state, query, at) {
       hasMore = true;
       continue;
     }
-    page.push(timelineRow(frame));
+    page.push(timelineRow(frame, lane));
   }
   return {
-    site, channel, matched, counts, current: readiness(state, site, channel, at),
+    site, channel, device, matched, counts, current: readiness(state, site, channel, at),
     items: page, next: hasMore ? page.at(-1).sequence : null,
   };
 }

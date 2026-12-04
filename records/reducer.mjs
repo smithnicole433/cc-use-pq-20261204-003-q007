@@ -4,11 +4,13 @@ import { approve, propose, revoke, suspend } from '../distribution/catalog.mjs';
 import { acceptDeliveryFile } from '../distribution/intake.mjs';
 import { acceptReceipt } from '../distribution/receipts.mjs';
 import { closeCase, openCase } from '../distribution/cases.mjs';
+import { registerHandover } from '../distribution/handover.mjs';
 import { instant, requireThat, shape } from '../domain/values.mjs';
 
 const operations = {
   proposal: propose, approval: approve, suspension: suspend, revocation: revoke,
   receipt: acceptReceipt, 'case-open': openCase, 'case-close': closeCase,
+  handover: registerHandover,
 };
 
 export function reduce(state, operation, receivedText) {

@@ -2,7 +2,7 @@ import {
   choice, compare, digest, hash, id, instant, integer, list, requireThat, shape, text,
 } from './values.mjs';
 
-const kinds = ['proposal', 'approval', 'suspension', 'revocation', 'receipt', 'case-open', 'case-close'];
+const kinds = ['proposal', 'approval', 'suspension', 'revocation', 'receipt', 'case-open', 'case-close', 'handover'];
 
 export function fileName(value, label) {
   requireThat(typeof value === 'string' && value.length <= 160 &&
@@ -80,25 +80,37 @@ function receipt(raw) {
 }
 
 function caseOpen(raw) {
-  shape(raw, '异常立案', ['case', 'site', 'channel', 'sequence', 'note']);
+  shape(raw, '异常立案', ['case', 'site', 'channel', 'sequence', 'note'], ['device']);
   return {
     case: id(raw.case, '案号'), site: id(raw.site, '站点'), channel: id(raw.channel, '渠道'),
     sequence: integer(raw.sequence, 1, Number.MAX_SAFE_INTEGER - 1, '异常序号'),
     note: text(raw.note, '异常备注'),
+    ...(raw.device === undefined ? {} : { device: id(raw.device, '异常回执设备') }),
   };
 }
 
 function caseClose(raw) {
-  shape(raw, '异常结案', ['case', 'sequence', 'note']);
+  shape(raw, '异常结案', ['case', 'sequence', 'note'], ['device']);
   return {
     case: id(raw.case, '案号'),
     sequence: integer(raw.sequence, 1, Number.MAX_SAFE_INTEGER - 1, '恢复序号'),
     note: text(raw.note, '结案备注'),
+    ...(raw.device === undefined ? {} : { device: id(raw.device, '恢复回执设备') }),
+  };
+}
+
+function handover(raw) {
+  shape(raw, '签收设备交割', ['site', 'channel', 'oldKey', 'newKey', 'reason']);
+  return {
+    site: id(raw.site, '站点'), channel: id(raw.channel, '渠道'),
+    oldKey: id(raw.oldKey, '旧设备资格'), newKey: id(raw.newKey, '新设备资格'),
+    reason: text(raw.reason, '交割原因'),
   };
 }
 
 const decoders = {
   proposal, approval, suspension, revocation, receipt, 'case-open': caseOpen, 'case-close': caseClose,
+  handover,
 };
 
 export function envelope(raw) {

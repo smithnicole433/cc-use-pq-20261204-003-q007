@@ -1,0 +1,357 @@
+{
+  "task": "q007-signing-device-handover",
+  "ok": true,
+  "dataDir": "/workspace/q007-data",
+  "db": "/workspace/q007-data/handover.sqlite",
+  "runAt": "2026-12-04T02:22:38.241Z",
+  "timeline": {
+    "init": "initialized",
+    "proposal": {
+      "release": "primer-one",
+      "digest": "f6c285def1cac15ba9c0adb08721e1b6c8ef04e7cf8f4b455ee8df6e56116218"
+    },
+    "approval": {
+      "status": "approved",
+      "starts": 1796346180000
+    },
+    "oldReceipts": [
+      {
+        "request": "q007-old-1",
+        "sequence": 1,
+        "device": "north-old",
+        "status": "confirmed",
+        "digest": "786aadca8df96ed397f4f2ea9e8f526c5a9b83f717a6ff9ff77bb2b3fc530500"
+      },
+      {
+        "request": "q007-old-2",
+        "sequence": 2,
+        "device": "north-old",
+        "status": "inventory_mismatch",
+        "digest": "fbfaea1275867c88e500b63a7f1a90d7a5f871c4d9d5326b345a9a7afe42003f",
+        "case": "q007-pack"
+      },
+      {
+        "request": "q007-old-late-3",
+        "sequence": 3,
+        "device": "north-old",
+        "status": "confirmed",
+        "generation": "backfill",
+        "digest": "097c714dfcbf2a8a4c9888f3eb42cb170248360f15eced19a35fe7986d5374bf",
+        "deliveredAt": "2026-12-04T01:11:00.000Z"
+      }
+    ],
+    "southCompletion": {
+      "site": "south",
+      "sequence": 1,
+      "status": "confirmed"
+    },
+    "preHandoverGuidance": {
+      "basis": "this_site_measured_inventory_and_signed_receipts",
+      "excludedBasis": [
+        "other_station_completion",
+        "fleet_counts",
+        "cross_site_rollout"
+      ],
+      "recommended": "verify_site_courseware",
+      "options": [
+        {
+          "id": "wait_old_evidence",
+          "title": "继续等待旧设备证据并按历史补录核对",
+          "detail": "旧设备已签署但尚未送达的回执仍属原设备序号空间；到达后只做历史补录与核对，可补齐缺号、保留差异，但交割已生效，旧证据不再推动现行签收，也不能单独了结移交异常。",
+          "available": true,
+          "blocksCurrentTakeover": false
+        },
+        {
+          "id": "verify_site_courseware",
+          "title": "另行实测本站真实课件，由新设备接手复核",
+          "detail": "在现场用 measure 整理本站课件稳定目录，以实测 files 由新设备签署当前发布稿的安装回执；对交割时未结的异常，由负责人凭原回执与新取证分别结案。依据只能是本站实测清单和本站签名。",
+          "available": true,
+          "blocksCurrentTakeover": false
+        }
+      ],
+      "reminder": "别站完成量只说明其他站点，不能作为本站签署资格、课件状态或异常结案的依据。"
+    },
+    "handover": {
+      "position": 8,
+      "journalDigest": "8b864d5337a9a703da00e5497c4851404fdfa0fb977d0c0f06ffd387719fce0d",
+      "at": 1796346480000,
+      "by": "north-duty",
+      "oldKey": "north-old",
+      "newKey": "north-new",
+      "baseline": {
+        "device": "north-old",
+        "through": 2,
+        "highest": 2,
+        "latest": {
+          "sequence": 2,
+          "device": "north-old",
+          "status": "inventory_mismatch",
+          "digest": "fbfaea1275867c88e500b63a7f1a90d7a5f871c4d9d5326b345a9a7afe42003f",
+          "release": "primer-one",
+          "observed": 1796346300000
+        },
+        "lastConfirmed": {
+          "sequence": 1,
+          "device": "north-old",
+          "digest": "786aadca8df96ed397f4f2ea9e8f526c5a9b83f717a6ff9ff77bb2b3fc530500",
+          "release": "primer-one",
+          "observed": 1796346240000
+        },
+        "missing": []
+      },
+      "qualification": {
+        "key": "north-new",
+        "known": true,
+        "person": "north-new-device-person",
+        "status": "valid",
+        "qualified": true,
+        "role": "station",
+        "starts": 1796342400000,
+        "ends": 1796946000000,
+        "revocation": null,
+        "roleOK": true,
+        "channelOK": true,
+        "siteOK": true
+      },
+      "irrevocable": true,
+      "duplicateRejected": true
+    },
+    "cutoffs": {
+      "beforeHandover": {
+        "through": 7,
+        "status": "inventory_mismatch"
+      },
+      "atHandover": {
+        "through": 8,
+        "status": "awaiting_current_receipt",
+        "activeDevice": "north-new"
+      }
+    },
+    "newReceipts": [
+      {
+        "request": "q007-new-1",
+        "sequence": 1,
+        "device": "north-new",
+        "status": "confirmed",
+        "digest": "fe9e4b139a5d747377e1749df081b4d211163c85ce389f9d3b2f943b4ea6a3f7"
+      },
+      {
+        "request": "q007-new-2",
+        "sequence": 2,
+        "device": "north-new",
+        "status": "confirmed",
+        "digest": "47b66296f9de387e813a719b6388c2af85097c006909ae6b11b95525c0f83e65"
+      }
+    ],
+    "current": {
+      "site": "north",
+      "channel": "starter",
+      "status": "ready",
+      "expected": "primer-one",
+      "publicationStatus": "published",
+      "through": 2,
+      "highest": 2,
+      "last": {
+        "action": "installed",
+        "digest": "47b66296f9de387e813a719b6388c2af85097c006909ae6b11b95525c0f83e65",
+        "key": "north-new",
+        "observed": 1796346600000,
+        "release": "primer-one",
+        "sequence": 2,
+        "status": "confirmed"
+      },
+      "missing": [],
+      "activeDevice": "north-new",
+      "handover": {
+        "at": 1796346480000,
+        "oldKey": "north-old",
+        "newKey": "north-new",
+        "by": "north-duty"
+      }
+    },
+    "sameNumberCheck": [
+      {
+        "sequence": 1,
+        "old": {
+          "device": "north-old",
+          "digest": "786aadca8df96ed397f4f2ea9e8f526c5a9b83f717a6ff9ff77bb2b3fc530500",
+          "status": "confirmed"
+        },
+        "next": {
+          "device": "north-new",
+          "digest": "fe9e4b139a5d747377e1749df081b4d211163c85ce389f9d3b2f943b4ea6a3f7",
+          "status": "confirmed"
+        },
+        "distinct": true
+      },
+      {
+        "sequence": 2,
+        "old": {
+          "device": "north-old",
+          "digest": "fbfaea1275867c88e500b63a7f1a90d7a5f871c4d9d5326b345a9a7afe42003f",
+          "status": "inventory_mismatch"
+        },
+        "next": {
+          "device": "north-new",
+          "digest": "47b66296f9de387e813a719b6388c2af85097c006909ae6b11b95525c0f83e65",
+          "status": "confirmed"
+        },
+        "distinct": true
+      }
+    ],
+    "history": {
+      "matched": 5,
+      "counts": {
+        "confirmed": 4,
+        "inventory_mismatch": 1
+      },
+      "items": [
+        {
+          "sequence": 1,
+          "device": "north-new",
+          "status": "confirmed",
+          "digest": "fe9e4b139a5d747377e1749df081b4d211163c85ce389f9d3b2f943b4ea6a3f7",
+          "generation": "current",
+          "backfill": false,
+          "observed": 1796346540000,
+          "received": 1796346540000
+        },
+        {
+          "sequence": 1,
+          "device": "north-old",
+          "status": "confirmed",
+          "digest": "786aadca8df96ed397f4f2ea9e8f526c5a9b83f717a6ff9ff77bb2b3fc530500",
+          "generation": "shared",
+          "backfill": false,
+          "observed": 1796346240000,
+          "received": 1796346240000
+        },
+        {
+          "sequence": 2,
+          "device": "north-new",
+          "status": "confirmed",
+          "digest": "47b66296f9de387e813a719b6388c2af85097c006909ae6b11b95525c0f83e65",
+          "generation": "current",
+          "backfill": false,
+          "observed": 1796346600000,
+          "received": 1796346600000
+        },
+        {
+          "sequence": 2,
+          "device": "north-old",
+          "status": "inventory_mismatch",
+          "digest": "fbfaea1275867c88e500b63a7f1a90d7a5f871c4d9d5326b345a9a7afe42003f",
+          "generation": "shared",
+          "backfill": false,
+          "observed": 1796346300000,
+          "received": 1796346300000
+        },
+        {
+          "sequence": 3,
+          "device": "north-old",
+          "status": "confirmed",
+          "digest": "097c714dfcbf2a8a4c9888f3eb42cb170248360f15eced19a35fe7986d5374bf",
+          "generation": "backfill",
+          "backfill": true,
+          "observed": 1796346420000,
+          "received": 1796346660000
+        }
+      ]
+    },
+    "openCase": {
+      "channel": "starter",
+      "closed": null,
+      "device": "north-old",
+      "handover": null,
+      "id": "q007-pack",
+      "lane": "north/starter",
+      "note": "旧设备第2号回执实测目录与已批准课件不一致，交割后由新设备接下实际复核",
+      "openedAt": 1796346360000,
+      "original": {
+        "device": "north-old",
+        "digest": "fbfaea1275867c88e500b63a7f1a90d7a5f871c4d9d5326b345a9a7afe42003f",
+        "outcome": {
+          "difference": {
+            "changed": [
+              "guide.txt"
+            ],
+            "missing": [],
+            "unexpected": [
+              "stray.txt"
+            ]
+          },
+          "status": "inventory_mismatch"
+        },
+        "release": "primer-one",
+        "sequence": 2
+      },
+      "owner": "q007-supervisor-person",
+      "sequence": 2,
+      "site": "north",
+      "status": "open"
+    },
+    "fleet": {
+      "channel": "starter",
+      "total": 2,
+      "counts": {
+        "ready": 2
+      },
+      "items": [
+        {
+          "site": "north",
+          "channel": "starter",
+          "status": "ready",
+          "expected": "primer-one",
+          "publicationStatus": "published",
+          "through": 2,
+          "highest": 2,
+          "last": {
+            "action": "installed",
+            "digest": "47b66296f9de387e813a719b6388c2af85097c006909ae6b11b95525c0f83e65",
+            "key": "north-new",
+            "observed": 1796346600000,
+            "release": "primer-one",
+            "sequence": 2,
+            "status": "confirmed"
+          },
+          "missing": [],
+          "activeDevice": "north-new",
+          "handover": {
+            "at": 1796346480000,
+            "oldKey": "north-old",
+            "newKey": "north-new",
+            "by": "north-duty"
+          }
+        },
+        {
+          "site": "south",
+          "channel": "starter",
+          "status": "ready",
+          "expected": "primer-one",
+          "publicationStatus": "published",
+          "through": 1,
+          "highest": 1,
+          "last": {
+            "action": "installed",
+            "digest": "19f0d698847cadfead5768352c803fb0892a406de7f3119a0bc5023f1e08f6a6",
+            "key": "south-key",
+            "observed": 1796346420000,
+            "release": "primer-one",
+            "sequence": 1,
+            "status": "confirmed"
+          },
+          "missing": [],
+          "activeDevice": "south-key",
+          "handover": null
+        }
+      ],
+      "next": null
+    },
+    "audit": {
+      "journal": "verified",
+      "projection": "verified",
+      "through": 11,
+      "head": "d165460bbabb0fb4e0ea31af20b1d3d75031a0d2bc1487c4d350a9cfeed2510b"
+    }
+  }
+}

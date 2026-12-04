@@ -1,32 +1,55 @@
 import { authenticate, keyAt, siteChannel } from '../domain/roster.mjs';
 import { compareInventory } from '../domain/protocol.mjs';
 import { activeRelease, releaseState, targetedRelease } from './catalog.mjs';
-import { day, hash, own, requireThat, scopeKey } from '../domain/values.mjs';
+import { Rejected, day, hash, own, requireThat, scopeKey } from '../domain/values.mjs';
 
 const receiveDelay = 14 * day;
 const allowedAhead = 128;
 
+// A lane is one site+channel sequence. Before a device handover the lane keeps a
+// single shared sequence space (lane.frames/through/highest). After a handover
+// the live namespace belongs to the designated new device and is mirrored on
+// the lane fields for the current-signing views; every retired device keeps its
+// own namespace in lane.devices so equal local numbers never collapse.
 export function laneFor(state, site, channel) {
   const key = scopeKey(site, channel);
   return own(state.lanes, key) ?? {
     site, channel, through: 0, latest: null, highest: 0, frames: {},
+    activeKey: null, handover: null, devices: {},
   };
 }
 
-function frameAt(lane, sequence) {
-  return own(lane.frames, sequence);
+function frameAt(ns, sequence) {
+  return own(ns.frames, sequence);
 }
 
-function checkOrder(lane, sequence, observed) {
-  for (let candidate = sequence - 1; candidate >= Math.max(lane.through, 1); candidate--) {
-    const earlier = frameAt(lane, candidate);
+// Every sequence namespace a lane currently holds evidence in. The legacy lane
+// itself is returned for lanes that have never undergone a handover.
+export function namespaces(lane) {
+  if (lane.handover) return Object.values(lane.devices);
+  return [{ key: lane.activeKey ?? null, status: 'shared', frames: lane.frames,
+    through: lane.through, highest: lane.highest, latest: lane.latest }];
+}
+
+export function allFrames(lane) {
+  return namespaces(lane).flatMap((ns) => Object.values(ns.frames));
+}
+
+export function namespaceFor(lane, keyId) {
+  if (lane.handover) return own(lane.devices, keyId) ?? null;
+  return lane;
+}
+
+function checkOrder(ns, sequence, observed) {
+  for (let candidate = sequence - 1; candidate >= Math.max(ns.through, 1); candidate--) {
+    const earlier = frameAt(ns, candidate);
     if (earlier) {
       requireThat(earlier.observed <= observed, 'receipt_order', '观察时刻早于前一回执');
       break;
     }
   }
-  for (let candidate = sequence + 1; candidate <= lane.highest; candidate++) {
-    const later = frameAt(lane, candidate);
+  for (let candidate = sequence + 1; candidate <= ns.highest; candidate++) {
+    const later = frameAt(ns, candidate);
     if (later) {
       requireThat(observed <= later.observed, 'receipt_order', '观察时刻晚于后一回执');
       break;
@@ -34,10 +57,12 @@ function checkOrder(lane, sequence, observed) {
   }
 }
 
-function decide(state, lane, current) {
+function decide(state, lane, ns, current) {
   const { release: id, state: action } = current.body;
   const release = targetedRelease(state, id, lane.site, lane.channel);
-  const previous = lane.latest;
+  // Removal matches the preceding observation in the SAME device namespace;
+  // after a handover lane.latest belongs to the active new device.
+  const previous = ns.latest;
   if (action === 'removed') {
     if (previous?.release === id && previous.action === 'installed') {
       return { status: 'removed', previous: previous.sequence };
@@ -56,16 +81,27 @@ function decide(state, lane, current) {
   return { status: 'confirmed', digest: release.digest };
 }
 
-function apply(state, lane, frame, received) {
-  const outcome = decide(state, lane, frame);
+function apply(state, lane, ns, frame, received) {
+  const outcome = decide(state, lane, ns, frame);
   frame.appliedAt = received;
   frame.outcome = outcome;
-  lane.through = frame.body.sequence;
-  lane.latest = {
+  ns.through = frame.body.sequence;
+  ns.latest = {
     sequence: frame.body.sequence, observed: frame.observed, key: frame.key,
-    status: outcome.status, release: frame.body.release, action: frame.body.state,
+    digest: frame.digest, status: outcome.status, release: frame.body.release,
+    action: frame.body.state,
   };
-  return { sequence: lane.through, ...outcome };
+  return { sequence: ns.through, ...outcome };
+}
+
+// Mirror the active namespace counters onto the lane so the existing
+// current-signing projections (readiness, station view, coverage) keep reading
+// the device that is currently enabled.
+function mirrorActive(lane, ns) {
+  lane.frames = ns.frames;
+  lane.through = ns.through;
+  lane.highest = ns.highest;
+  lane.latest = ns.latest ?? null;
 }
 
 export function acceptReceipt(state, material, received) {
@@ -74,39 +110,70 @@ export function acceptReceipt(state, material, received) {
   targetedRelease(state, body.release, body.site, body.channel);
   const lane = laneFor(state, body.site, body.channel);
   const digest = hash(material.original);
-  const former = frameAt(lane, body.sequence);
-  if (former) {
-    requireThat(former.digest === digest, 'sequence_conflict', '原回执的同序号内容不同');
-    return { status: 'duplicate', through: lane.through, sequence: body.sequence, applied: [] };
-  }
   const signer = authenticate(state, material, 'station', body.channel, [body.site], received, receiveDelay);
-  requireThat(body.sequence > lane.through && body.sequence <= lane.through + allowedAhead,
+
+  let ns;
+  let generation;
+  if (lane.handover) {
+    if (signer.id === lane.activeKey) {
+      ns = own(lane.devices, signer.id);
+      requireThat(ns && ns.status === 'active', 'device_not_designated', '当前设备命名空间缺失');
+      generation = 'current';
+    } else if (own(lane.devices, signer.id)) {
+      // The replaced device may still deliver already-signed receipts. They are
+      // admitted into its retired namespace as historical backfill only.
+      ns = lane.devices[signer.id];
+      requireThat(ns.status === 'retired', 'device_not_designated', '该设备不在本渠道交割序列中');
+      generation = 'backfill';
+    } else {
+      throw new Rejected('device_not_designated',
+        '交割后只接受指定新设备的现行回执；其他设备须先办理交割');
+    }
+  } else {
+    ns = lane;
+    generation = 'shared';
+  }
+
+  const former = frameAt(ns, body.sequence);
+  if (former) {
+    requireThat(former.digest === digest, 'sequence_conflict', '同一设备同序号的回执内容不同');
+    return {
+      status: 'duplicate', through: ns.through, sequence: body.sequence,
+      device: signer.id, generation, historical: generation === 'backfill', applied: [],
+    };
+  }
+  requireThat(body.sequence > ns.through && body.sequence <= ns.through + allowedAhead,
     'sequence_window', '回执超过待补录窗口');
-  checkOrder(lane, body.sequence, material.time);
-  const frame = { body, observed: material.time, received, key: signer.id, digest, appliedAt: null, outcome: null };
-  lane.frames[body.sequence] = frame;
-  lane.highest = Math.max(lane.highest, body.sequence);
+  checkOrder(ns, body.sequence, material.time);
+  const frame = {
+    body, observed: material.time, received, key: signer.id, digest,
+    appliedAt: null, outcome: null, generation,
+  };
+  ns.frames[body.sequence] = frame;
+  ns.highest = Math.max(ns.highest, body.sequence);
   state.lanes[scopeKey(body.site, body.channel)] = lane;
   const applied = [];
-  for (let next; (next = frameAt(lane, lane.through + 1));) {
-    applied.push(apply(state, lane, next, received));
+  for (let next; (next = frameAt(ns, ns.through + 1));) {
+    applied.push(apply(state, lane, ns, next, received));
   }
+  if (generation === 'current') mirrorActive(lane, ns);
   return {
     sequence: body.sequence,
     status: frame.outcome?.status ?? 'awaiting_prior_receipt',
-    through: lane.through, applied,
+    through: ns.through, device: signer.id, generation,
+    historical: generation === 'backfill', applied,
   };
 }
 
-export function missingRanges(lane) {
+export function missingRanges(ns) {
   const ranges = [];
-  for (let index = lane.through + 1; index <= lane.highest;) {
-    if (frameAt(lane, index)) {
+  for (let index = ns.through + 1; index <= ns.highest;) {
+    if (frameAt(ns, index)) {
       index += 1;
       continue;
     }
     const start = index;
-    while (index <= lane.highest && !frameAt(lane, index)) index += 1;
+    while (index <= ns.highest && !frameAt(ns, index)) index += 1;
     ranges.push({ start, end: index - 1 });
   }
   return ranges;
@@ -129,10 +196,43 @@ export function readiness(state, site, channel, at) {
     site, channel, status, expected: publication?.release ?? null, publicationStatus,
     through: lane.through, highest: lane.highest, last,
     missing: missingRanges(lane),
+    activeDevice: lane.activeKey ?? last?.key ?? null,
+    handover: lane.handover ? {
+      at: lane.handover.at, oldKey: lane.handover.oldKey, newKey: lane.handover.newKey, by: lane.handover.by,
+    } : null,
   };
 }
 
-export function findReceipt(state, site, channel, sequence) {
+// Resolve one receipt. With deviceKey the lookup is restricted to that device
+// namespace; without it the currently enabled (active/legacy) namespace wins.
+export function findReceipt(state, site, channel, sequence, deviceKey = null) {
   siteChannel(state, site, channel);
-  return frameAt(laneFor(state, site, channel), sequence) ?? null;
+  const lane = laneFor(state, site, channel);
+  if (deviceKey !== null) {
+    const ns = namespaceFor(lane, deviceKey);
+    return ns ? frameAt(ns, sequence) ?? null : null;
+  }
+  return frameAt(lane, sequence) ?? null;
+}
+
+// Locate a sequence across every device namespace. Returns one hit per holding
+// namespace, each tagged with whether it is the currently active generation.
+export function locateReceipts(state, site, channel, sequence, deviceKey = null) {
+  siteChannel(state, site, channel);
+  const lane = laneFor(state, site, channel);
+  if (deviceKey !== null) {
+    const ns = namespaceFor(lane, deviceKey);
+    const frame = ns ? frameAt(ns, sequence) : null;
+    return frame ? [{ frame, device: frame.key, status: ns.status ?? 'shared',
+      active: !lane.handover || ns.status === 'active' }] : [];
+  }
+  const hits = [];
+  for (const ns of namespaces(lane)) {
+    const frame = frameAt(ns, sequence);
+    if (frame) {
+      hits.push({ frame, device: frame.key, status: ns.status ?? 'shared',
+        active: !lane.handover || ns.status === 'active' });
+    }
+  }
+  return hits;
 }

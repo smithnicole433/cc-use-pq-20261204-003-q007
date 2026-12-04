@@ -1,5 +1,5 @@
 import { activeRelease, releaseById, releaseState } from '../distribution/catalog.mjs';
-import { laneFor, readiness } from '../distribution/receipts.mjs';
+import { allFrames, laneFor, readiness } from '../distribution/receipts.mjs';
 import { keyAt, siteChannel } from '../domain/roster.mjs';
 import { compare, id, integer, own, requireThat, shape } from '../domain/values.mjs';
 
@@ -26,7 +26,7 @@ function currentScope(state, subject, at) {
       if (!subject.channels.includes(channel)) continue;
       const release = activeRelease(state, station.id, channel, at);
       const lane = laneFor(state, station.id, channel);
-      const pending = Object.values(lane.frames).filter((frame) =>
+      const pending = allFrames(lane).filter((frame) =>
         frame.key === subject.id && !frame.outcome).length;
       scope.push({
         site: station.id, channel, expected: release?.release ?? null,
@@ -44,12 +44,13 @@ function recentEvidence(state, subject, filter) {
   const entries = [];
   for (const item of Object.values(state.lanes)) {
     if ((filter.site && item.site !== filter.site) || (filter.channel && item.channel !== filter.channel)) continue;
-    for (const frame of Object.values(item.frames)) {
+    for (const frame of allFrames(item)) {
       if (frame.key !== subject.id || frame.observed < filter.since) continue;
       entries.push({
         site: item.site, channel: item.channel, sequence: frame.body.sequence,
-        release: frame.body.release, observed: frame.observed, received: frame.received,
+        device: frame.key, release: frame.body.release, observed: frame.observed, received: frame.received,
         status: frame.outcome?.status ?? 'awaiting_prior_receipt', digest: frame.digest,
+        backfill: frame.generation === 'backfill',
       });
     }
   }
@@ -85,11 +86,10 @@ export function trust(state, query, at) {
 }
 
 function mostRecentOfRelease(lane, release) {
-  for (let sequence = lane.through; sequence > 0; sequence--) {
-    const frame = own(lane.frames, sequence);
-    if (frame?.body.release === release) return frame;
-  }
-  return null;
+  return allFrames(lane)
+    .filter((frame) => frame.body.release === release)
+    .sort((left, right) => right.body.sequence - left.body.sequence ||
+      right.observed - left.observed || compare(left.key, right.key))[0] ?? null;
 }
 
 function withdrawalProgress(state, release, site, effective, at) {
